@@ -1,7 +1,7 @@
 # nextcloud-tasks-obsidian
 THIS IS AN ENTIRELY VIBECODED PROJECT. 
 
-This project was entirely coded by claude code to fill a particular need in my particular ecosystem, if you find it useful, feel free to use under the MIT license as you see fit. 
+This project was entirely coded by claude code to fill a particular need in my particular ecosystem, if you find it useful, feel free to use under the MIT license as you see fit, but please use at your own risk, an early build did end up removing my tasks from nextcloud, it has since been fixed, but there is very little testing other than on my particular  setup. 
 
 The goal was to link nextcloud tasks and my obdidian vault in order to link tasks into my vault in a way that I can still see and use tasks in other applications like (tasks on android and planify across other pcs, or nextcloud in a browser). 
 

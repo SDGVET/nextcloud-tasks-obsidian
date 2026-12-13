@@ -1,0 +1,3 @@
+[console_scripts]
+nctasks = nctasks.__main__:main
+nctasks-setup = nctasks.setup_vault:main

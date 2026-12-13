@@ -1,0 +1,7 @@
+requests>=2.31
+icalendar>=6.0
+ruamel.yaml>=0.18
+watchdog>=4.0
+
+[test]
+pytest>=8

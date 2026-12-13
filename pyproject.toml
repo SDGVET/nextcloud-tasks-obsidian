@@ -21,9 +21,13 @@ test = ["pytest>=8"]
 
 [project.scripts]
 nctasks = "nctasks.__main__:main"
+nctasks-setup = "nctasks.setup_vault:main"
 
 [tool.setuptools]
 packages = ["nctasks"]
+
+[tool.setuptools.package-data]
+nctasks = ["obsidian/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

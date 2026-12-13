@@ -58,11 +58,32 @@ Any other properties you add (`topics`, links, …) are left alone. Properties t
    - *Compose:* copy `.env.example` to `.env`, fill it in, set the vault path in `docker-compose.yml`, then run `docker compose up -d`.
    - The container must be able to write to the vault as the same user Syncthing uses (Unraid default `99:100`).
 3. **Try it safely first:** run with `DRY_RUN=true` (or `docker run ... nctasks --once --dry-run`). It logs what it would change and writes nothing.
-4. **Add the views to Obsidian:**
-   - Copy `obsidian/Tasks.base` anywhere in your vault (e.g. `Meta/Tasks.base`).
-   - Add `obsidian/daily-note-snippet.md` to your daily note template.
-   - Optional: set property types (*Settings → Properties*, or merge `obsidian/types.json.snippet` into `.obsidian/types.json`) so `done` shows as a checkbox you can tick right in the table.
+4. **Set up Obsidian** with one command (details in [Obsidian setup](#obsidian-setup)):
+   ```bash
+   docker run --rm -v "/path/to/your/vault:/vault" --entrypoint nctasks-setup \
+     ghcr.io/sdgvet/nextcloud-tasks-obsidian:latest /vault --backfill
+   ```
+   Then reload Obsidian so it picks up the new property types.
 5. **Syncthing:** add `*.nctmp` to `.stignore` on the server's copy so the sync's short-lived temp files are never transferred.
+
+## Obsidian setup
+
+`nctasks-setup` installs everything the Obsidian side needs. It reads your **Daily notes** settings (*Settings → Daily notes*) to find the template and the folder:
+
+| What | Where |
+|---|---|
+| `Tasks.base` with the views *Created this day*, *Completed this day*, *Open*, *All tasks* | vault root, or `--base-dir Meta` |
+| Property types: `done` as a checkbox, `created`/`completed` as dates, `labels` as a list | `.obsidian/types.json` |
+| A `## Tasks` section embedding the two "this day" views | your daily-note template |
+| The same section in existing daily notes | only with `--backfill` |
+
+It never overwrites anything: an existing `Tasks.base` is left alone, your own property types win, and notes that already embed the views are skipped, so it is safe to run again. Use `--dry-run` to preview. It is also available without Docker: `pip install git+https://github.com/SDGVET/nextcloud-tasks-obsidian` and then run `nctasks-setup /path/to/vault`.
+
+To do it by hand, copy the three files in [`nctasks/obsidian/`](nctasks/obsidian/): put `Tasks.base` anywhere in the vault, add `daily-note-section.md` to your daily template, and set the property types from `types.json` under *Settings → Properties*.
+
+The views match a task's `created` / `completed` date against the daily note's file name, so this works when daily notes are named `YYYY-MM-DD`. For other formats, edit the filters in `Tasks.base`.
+
+You can tick `done` right in the table. The change reaches Nextcloud about 10 seconds after Syncthing delivers it to the server.
 
 ## Configuration
 

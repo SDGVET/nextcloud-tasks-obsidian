@@ -282,3 +282,46 @@ def test_real_move_in_nextcloud_follows(env):
     engine.sync_once()
     assert engine.state.get("u1").list_href == work
     assert "list: Work" in read(cfg, "Mover")
+
+
+def test_changing_tasks_dir_moves_notes_and_deletes_nothing(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    for i in range(30):
+        server.store(lh, f"u{i}", vtodo(f"u{i}", f"Task {i}"))
+    cfg.tasks_dir = "Tasks"
+    engine.sync_once()
+    assert len(list((cfg.vault_path / "Tasks").iterdir())) == 30
+    spy = SpyServer(server)
+    from nctasks.engine import Engine
+    cfg.tasks_dir = "Life/Tasks"
+    engine2 = Engine(cfg, spy, engine.state)
+    engine2.sync_once()
+    engine2.sync_once()
+    assert spy.writes == []
+    assert len(server.lists[lh]["objects"]) == 30
+    assert len(list((cfg.vault_path / "Life/Tasks").iterdir())) == 30
+    assert not (cfg.vault_path / "Tasks").exists()
+
+
+def test_mass_local_delete_is_refused(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    for i in range(30):
+        server.store(lh, f"u{i}", vtodo(f"u{i}", f"Task {i}"))
+    engine.sync_once()
+    for p in tasks_dir(cfg).iterdir():
+        p.unlink()
+    engine.sync_once()
+    assert len(server.lists[lh]["objects"]) == 30
+
+
+def test_mass_remote_delete_is_refused(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    hrefs = [server.store(lh, f"u{i}", vtodo(f"u{i}", f"Task {i}")) for i in range(30)]
+    engine.sync_once()
+    for h in hrefs:
+        server.remove(h)
+    engine.sync_once()
+    assert len(list(tasks_dir(cfg).iterdir())) == 30

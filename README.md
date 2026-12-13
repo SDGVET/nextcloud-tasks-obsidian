@@ -93,7 +93,7 @@ All configuration uses environment variables. See [`.env.example`](.env.example)
 |---|---|---|
 | `NC_URL`, `NC_USER`, `NC_APP_PASSWORD` | required | |
 | `VAULT_PATH` | required (`/vault` in the image) | |
-| `TASKS_DIR` | `Tasks` | Folder inside the vault. Subfolders are fine. |
+| `TASKS_DIR` | `Tasks` | Folder inside the vault. Subfolders are fine. Changing it later moves the existing notes into the new folder. |
 | `POLL_INTERVAL` | `60` | Seconds between Nextcloud checks. |
 | `DEBOUNCE_SECONDS` | `10` | Quiet time after a note changes before pushing it. |
 | `DEFAULT_LIST` | first list | Where new notes without `list:` go. |
@@ -101,6 +101,8 @@ All configuration uses environment variables. See [`.env.example`](.env.example)
 | `PROPAGATE_DELETES` | `true` | If `false`, deleting a note restores it instead of deleting the task. |
 | `EXCLUDE_LISTS` | none | Comma-separated list names to leave out. |
 | `INCLUDE_DECK` | `false` | Nextcloud Deck boards appear as task lists; they are skipped unless this is `true`. |
+| `MAX_DELETES` | `10` | Deletion-burst limit per cycle (or 20% of tasks if higher). Above it, nothing is deleted on either side and an error is logged. |
+| `ALLOW_MASS_DELETE` | `false` | Set for one run to let an intended large delete through. |
 | `DRY_RUN` | `false` | |
 | `STATE_DB` | `/data/state.db` | Keep it on persistent storage. |
 
@@ -110,7 +112,7 @@ All configuration uses environment variables. See [`.env.example`](.env.example)
 - **Obsidian → Nextcloud:** a file watcher notices note changes, waits `DEBOUNCE_SECONDS`, and pushes. Writes use `If-Match` ETags, so a newer edit made on the server is never overwritten blindly.
 - **Three-way merge:** the last-synced version of every task is kept in SQLite. When both sides changed, fields changed on only one side are combined. If both sides changed the same field, the more recent edit wins and a warning is logged.
 - **Deletes:** deleting a task on either side deletes it on the other. Nextcloud keeps deleted tasks in its trash bin for 30 days. If one side deleted a task that the other side edited, the task is kept.
-- **Safety:** if Nextcloud returns no task lists at all (outage, bad credentials), the cycle is skipped rather than treated as "everything deleted". Notes are written through a temp file plus rename.
+- **Safety:** a burst of deletions larger than `MAX_DELETES` (for example a wrong vault path, or a folder that was moved or emptied) is refused rather than copied to the other side. If Nextcloud returns no task lists at all (outage, bad credentials), the cycle is skipped rather than treated as "everything deleted". Notes are written through a temp file plus rename.
 
 ## Limitations
 

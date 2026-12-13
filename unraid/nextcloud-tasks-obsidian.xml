@@ -16,7 +16,7 @@
   <Config Name="Nextcloud URL" Target="NC_URL" Default="" Description="e.g. https://cloud.example.com" Type="Variable" Display="always" Required="true"/>
   <Config Name="Nextcloud user" Target="NC_USER" Default="" Type="Variable" Display="always" Required="true"/>
   <Config Name="Nextcloud app password" Target="NC_APP_PASSWORD" Default="" Description="Settings &gt; Security &gt; Create new app password" Type="Variable" Display="always" Required="true" Mask="true"/>
-  <Config Name="Tasks folder" Target="TASKS_DIR" Default="Tasks" Description="Folder inside the vault for task notes" Type="Variable" Display="always" Required="true"/>
+  <Config Name="Tasks folder" Target="TASKS_DIR" Default="Tasks" Description="Folder inside the vault for task notes, e.g. Tasks or Life/Tasks. Changing it later moves existing notes." Type="Variable" Display="always" Required="true"/>
   <Config Name="Time zone" Target="TZ" Default="America/Chicago" Type="Variable" Display="always" Required="true"/>
   <Config Name="Poll interval (s)" Target="POLL_INTERVAL" Default="60" Type="Variable" Display="advanced" Required="false"/>
   <Config Name="Default list" Target="DEFAULT_LIST" Default="" Description="List for new notes without a list: property" Type="Variable" Display="advanced" Required="false"/>

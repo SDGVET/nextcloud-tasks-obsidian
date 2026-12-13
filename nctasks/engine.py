@@ -51,6 +51,7 @@ class Engine:
         self._server_hrefs: dict[str, set[str] | None] = {}
         self._note_uids: dict[str, str] | None = None
         self._dupes_logged: set[tuple[str, str]] = set()
+        self._migrated = False
 
     # ------------------------------------------------------------------ utils
 
@@ -296,12 +297,14 @@ class Engine:
                     server_hrefs[tl.href] = None  # do not trust this round; retry next cycle
 
         # Deletions: after all lists are read, so moves between lists are not seen as deletes.
-        for href, hrefs in server_hrefs.items():
-            if hrefs is None:
-                continue
-            for rec in self.state.in_list(href):
-                if rec.href not in hrefs:
-                    self.remote_deleted(rec)
+        removed = [rec for href, hrefs in server_hrefs.items() if hrefs is not None
+                   for rec in self.state.in_list(href) if rec.href not in hrefs]
+        if removed and self.too_many_deletes(len(removed), "Nextcloud"):
+            removed = []
+            for href in server_hrefs:
+                server_hrefs[href] = None  # don't save ctags: re-check next cycle
+        for rec in removed:
+            self.remote_deleted(rec)
         for gone in set(known) - set(self.lists):
             log.info("Task list %s no longer exists", gone)
             for rec in self.state.in_list(gone):
@@ -335,6 +338,47 @@ class Engine:
             if nt is not None and nt.hash != rec.note_hash:
                 local, changed = self.local_task(nt, rec), True
         self.reconcile(rec, local, obj, remote, rec.note_path, changed)
+
+    def too_many_deletes(self, count: int, side: str) -> bool:
+        """Refuse a deletion burst that looks like a misconfiguration rather than intent."""
+        total = len(self.state.all())
+        limit = max(self.cfg.max_deletes, int(total * 0.2))
+        if count > limit and not self.cfg.allow_mass_delete:
+            log.error("%d tasks look deleted in %s in one cycle (limit %d). Refusing to delete anything. "
+                      "If this is intended, set ALLOW_MASS_DELETE=true for one run.", count, side, limit)
+            return True
+        return False
+
+    def migrate_paths(self) -> None:
+        """Move tracked notes into TASKS_DIR if it changed, so a folder change is never read as deletes."""
+        prefix = self.cfg.tasks_dir.rstrip("/") + "/"
+        moved = lost = 0
+        old_dirs: set[Path] = set()
+        for rec in self.state.all():
+            if not rec.note_path or rec.note_path.startswith(prefix):
+                continue
+            old = self.abs(rec.note_path)
+            new_rel = prefix + Path(rec.note_path).name
+            if old.exists() and not self.abs(new_rel).exists():
+                if not self.cfg.dry_run:
+                    self.abs(new_rel).parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(old, self.abs(new_rel))
+                old_dirs.add(old.parent)
+                rec.note_path = new_rel
+                moved += 1
+            else:  # note is gone: forget it and let the next pull write it fresh
+                rec.note_path, rec.note_hash, rec.etag = None, None, ""
+                self.state.reset_ctag(rec.list_href)
+                lost += 1
+            self.state.put(rec)
+        if moved or lost:
+            log.warning("TASKS_DIR is now %r: moved %d notes into it, %d will be re-created from Nextcloud",
+                        self.cfg.tasks_dir, moved, lost)
+        for d in sorted(old_dirs, key=lambda p: len(p.parts), reverse=True):
+            try:
+                d.rmdir()  # only if now empty
+            except OSError:
+                pass
 
     def list_name(self, href: str) -> str:
         tl = self.lists.get(href)
@@ -420,9 +464,13 @@ class Engine:
 
         if self.cfg.dry_run:
             return  # notes are not written in dry-run, so "missing" notes are not deletions
-        for rec in records:
-            if rec.uid in seen_uids or not rec.note_path or rec.note_path in files:
-                continue
+        prefix = self.cfg.tasks_dir.rstrip("/") + "/"
+        gone = [rec for rec in records
+                if rec.uid not in seen_uids and rec.note_path and rec.note_path not in files
+                and rec.note_path.startswith(prefix)]
+        if gone and self.too_many_deletes(len(gone), "Obsidian"):
+            return
+        for rec in gone:
             self.local_deleted(rec)
 
     def create_remote(self, nt: note.NoteTask, list_name: str) -> None:
@@ -467,6 +515,9 @@ class Engine:
     # ------------------------------------------------------------------ main
 
     def sync_once(self) -> None:
+        if not self._migrated:
+            self.migrate_paths()
+            self._migrated = True
         self.pull()
         self.push()
 

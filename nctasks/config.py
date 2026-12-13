@@ -32,6 +32,8 @@ class Config:
     log_level: str = "INFO"
     exclude_lists: tuple[str, ...] = ()
     include_deck: bool = False
+    max_deletes: int = 10
+    allow_mass_delete: bool = False
 
     @property
     def tasks_path(self) -> Path:
@@ -64,4 +66,6 @@ class Config:
             log_level=env.get("LOG_LEVEL", "INFO").upper(),
             exclude_lists=tuple(x.strip() for x in env.get("EXCLUDE_LISTS", "").split(",") if x.strip()),
             include_deck=_bool(env.get("INCLUDE_DECK"), False),
+            max_deletes=int(env.get("MAX_DELETES", "10")),
+            allow_mass_delete=_bool(env.get("ALLOW_MASS_DELETE"), False),
         )

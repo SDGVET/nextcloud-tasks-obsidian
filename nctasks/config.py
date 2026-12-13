@@ -30,6 +30,8 @@ class Config:
     propagate_deletes: bool = True
     verify_tls: bool = True
     log_level: str = "INFO"
+    exclude_lists: tuple[str, ...] = ()
+    include_deck: bool = False
 
     @property
     def tasks_path(self) -> Path:
@@ -60,4 +62,6 @@ class Config:
             propagate_deletes=_bool(env.get("PROPAGATE_DELETES"), True),
             verify_tls=_bool(env.get("VERIFY_TLS"), True),
             log_level=env.get("LOG_LEVEL", "INFO").upper(),
+            exclude_lists=tuple(x.strip() for x in env.get("EXCLUDE_LISTS", "").split(",") if x.strip()),
+            include_deck=_bool(env.get("INCLUDE_DECK"), False),
         )

@@ -33,7 +33,7 @@ def test_remote_task_becomes_note(env):
     assert "type: task" in text
     assert "list: Personal" in text
     assert "created: 2026-12-13" in text
-    assert "due: '2026-12-15'" in text or "due: 2026-12-15" in text
+    assert "due: 2026-12-15\n" in text
     assert "priority: high" in text
     assert "nc_uid: u1" in text
     assert text.rstrip().endswith("Ask about shots")
@@ -184,7 +184,21 @@ def test_title_with_unsafe_chars_round_trips(env):
     assert ical.parse(server.ics(href), cfg.tz).title == "Pay A/C bill"
 
 
+def test_deck_boards_and_excluded_lists_are_skipped(env):
+    cfg, server, engine = env
+    server.add_list("Personal")
+    skip = server.add_list("Groceries")
+    server.store(skip, "g1", vtodo("g1", "Milk"))
+    href = "/remote.php/dav/calendars/me/app-generated--deck--board-1/"
+    server.lists[href] = {"name": "Deck: Welcome", "ctag": "1", "objects": {}}
+    server.store(href, "d1", vtodo("d1", "Deck card"))
+    cfg.exclude_lists = ("groceries",)
+    engine.sync_once()
+    assert not tasks_dir(cfg).exists() or not list(tasks_dir(cfg).iterdir())
+
+
 def test_safe_filename():
+    assert note.safe_filename("Run wire before insulation.") == "Run wire before insulation"
     assert note.safe_filename("a/b: c?") == "a-b- c-"
     assert note.safe_filename("...") == "Untitled"
 
@@ -238,3 +252,33 @@ def test_empty_list_response_does_not_delete_notes(env):
     engine.sync_once()
     server.lists = saved
     assert (tasks_dir(cfg) / "Keep me.md").exists()
+
+
+def test_same_uid_in_two_lists_is_not_flip_flopped(env):
+    cfg, server, engine = env
+    inbox = server.add_list("Inbox")
+    personal = server.add_list("Personal")
+    h_inbox = server.store(inbox, "u1", vtodo("u1", "Dup task"))
+    server.store(personal, "u1", vtodo("u1", "Dup task"))
+    engine.sync_once()
+    first = engine.state.get("u1").list_href
+    server.store(personal, "u1", vtodo("u1", "Dup task", DESCRIPTION="edited"))
+    server.store(inbox, "u1", vtodo("u1", "Dup task", DESCRIPTION="edited too"))
+    for _ in range(3):
+        engine.sync_once()
+        assert engine.state.get("u1").list_href == first
+    assert len(list(tasks_dir(cfg).iterdir())) == 1
+    assert h_inbox in server.lists[inbox]["objects"]
+
+
+def test_real_move_in_nextcloud_follows(env):
+    cfg, server, engine = env
+    inbox = server.add_list("Inbox")
+    work = server.add_list("Work")
+    h = server.store(inbox, "u1", vtodo("u1", "Mover"))
+    engine.sync_once()
+    server.remove(h)
+    server.store(work, "u1", vtodo("u1", "Mover"))
+    engine.sync_once()
+    assert engine.state.get("u1").list_href == work
+    assert "list: Work" in read(cfg, "Mover")

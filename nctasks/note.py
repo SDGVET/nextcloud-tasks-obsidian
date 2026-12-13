@@ -44,8 +44,9 @@ class NoteTask:
 
 
 def safe_filename(title: str) -> str:
+    # Windows (and therefore Syncthing to Windows/Android) rejects names ending in "." or " "
     name = _BAD_CHARS.sub("-", title).strip().lstrip(".").strip()
-    return name[:120].rstrip() or "Untitled"
+    return name[:120].rstrip(". ") or "Untitled"
 
 
 def file_hash(data: bytes) -> str:
@@ -175,7 +176,7 @@ def render(task: Task, parent: str | None, existing: str | None = None) -> str:
         "list": task.list,
         "created": task.created,
         "completed": task.completed,
-        "due": task.due,
+        "due": (date.fromisoformat(task.due) if task.due and "T" not in task.due else task.due),
         "priority": task.priority,
         "labels": list(task.labels),
         "parent": f"[[{parent}]]" if parent else None,

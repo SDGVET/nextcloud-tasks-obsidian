@@ -48,6 +48,9 @@ class Engine:
         self.state = state
         self.lists: dict[str, TaskList] = {}
         self._scan_cache: dict[str, tuple[float, int, str]] = {}
+        self._server_hrefs: dict[str, set[str] | None] = {}
+        self._note_uids: dict[str, str] | None = None
+        self._dupes_logged: set[tuple[str, str]] = set()
 
     # ------------------------------------------------------------------ utils
 
@@ -63,6 +66,12 @@ class Engine:
 
     def today(self):
         return datetime.now(self.cfg.tz).date()
+
+    def wanted(self, tl: TaskList) -> bool:
+        if not self.cfg.include_deck and "/app-generated--deck--" in tl.href:
+            return False
+        excluded = {n.lower() for n in self.cfg.exclude_lists}
+        return tl.name.lower() not in excluded
 
     def list_by_name(self, name: str) -> TaskList | None:
         for tl in self.lists.values():
@@ -263,7 +272,7 @@ class Engine:
     # ------------------------------------------------------------------ pull
 
     def pull(self) -> None:
-        lists = self.client.task_lists()
+        lists = [tl for tl in self.client.task_lists() if self.wanted(tl)]
         known = self.state.list_ctags()
         if not lists and known:
             log.error("Nextcloud returned no task lists; skipping this cycle to be safe")
@@ -271,10 +280,12 @@ class Engine:
         self.lists = {tl.href: tl for tl in lists}
 
         changed = [tl for tl in lists if known.get(tl.href) != tl.ctag or not tl.ctag]
-        server_hrefs: dict[str, set[str]] = {}
+        all_etags = {tl.href: self.client.etags(tl.href) for tl in changed}
+        server_hrefs: dict[str, set[str] | None] = {h: set(e) for h, e in all_etags.items()}
+        self._server_hrefs = dict(server_hrefs)
+        self._note_uids = None
         for tl in changed:
-            etags = self.client.etags(tl.href)
-            server_hrefs[tl.href] = set(etags)
+            etags = all_etags[tl.href]
             by_href = {r.href: r for r in self.state.in_list(tl.href)}
             stale = [h for h, e in etags.items() if h not in by_href or by_href[h].etag != e]
             for obj in self.client.fetch(tl.href, stale):
@@ -310,6 +321,13 @@ class Engine:
                 return
         if rec.etag == obj.etag and rec.href == obj.href:
             return
+        if rec.href != obj.href and self._still_on_server(rec):
+            if (rec.uid, obj.href) not in self._dupes_logged:
+                self._dupes_logged.add((rec.uid, obj.href))
+                log.warning("%r exists in two lists with the same UID (%s and %s); syncing only the %s copy. "
+                            "Delete one of them in Nextcloud to resolve.", remote.title,
+                            self.list_name(rec.list_href), tl.name, self.list_name(rec.list_href))
+            return
         rec.list_href, rec.href = tl.href, obj.href
         local, changed = rec.base, False
         if rec.note_path:
@@ -318,16 +336,37 @@ class Engine:
                 local, changed = self.local_task(nt, rec), True
         self.reconcile(rec, local, obj, remote, rec.note_path, changed)
 
+    def list_name(self, href: str) -> str:
+        tl = self.lists.get(href)
+        return tl.name if tl else href
+
+    def _still_on_server(self, rec: Record) -> bool:
+        """Is the object we track still at its old href? (If not, the task was moved, not duplicated.)"""
+        if rec.list_href not in self.lists:
+            return False
+        hrefs = self._server_hrefs.get(rec.list_href)
+        if hrefs is None:  # list unchanged since last poll, so nothing was removed from it
+            return True
+        return rec.href in hrefs
+
+    def note_for_uid(self, uid: str) -> str | None:
+        """Untracked note carrying this nc_uid (built once per pull)."""
+        if self._note_uids is None:
+            tracked = {r.note_path for r in self.state.all()}
+            self._note_uids = {}
+            for rel in self.scan():
+                if rel in tracked:
+                    continue
+                nt = self.read_note(rel)
+                if nt is not None and nt.task.uid:
+                    self._note_uids[nt.task.uid] = rel
+        return self._note_uids.get(uid)
+
     def adopt_or_create(self, tl: TaskList, obj: RemoteObject, remote: Task) -> Record | None:
         """First sight of a remote task: reuse a note carrying its nc_uid, else create a note."""
         if remote.created is None:
             remote.created = self.today()
-        existing = None
-        for rel in self.scan():
-            nt = self.read_note(rel)
-            if nt is not None and nt.task.uid == remote.uid:
-                existing = rel
-                break
+        existing = self.note_for_uid(remote.uid)
         if existing:
             log.info("Adopting existing note %s for %r (Nextcloud version wins)", existing, remote.title)
         path, h = self.write_note(remote, existing)

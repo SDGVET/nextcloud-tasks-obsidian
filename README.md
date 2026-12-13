@@ -78,6 +78,8 @@ All configuration uses environment variables. See [`.env.example`](.env.example)
 | `DEFAULT_LIST` | first list | Where new notes without `list:` go. |
 | `TZ` | `UTC` | Decides which day a completion belongs to. |
 | `PROPAGATE_DELETES` | `true` | If `false`, deleting a note restores it instead of deleting the task. |
+| `EXCLUDE_LISTS` | none | Comma-separated list names to leave out. |
+| `INCLUDE_DECK` | `false` | Nextcloud Deck boards appear as task lists; they are skipped unless this is `true`. |
 | `DRY_RUN` | `false` | |
 | `STATE_DB` | `/data/state.db` | Keep it on persistent storage. |
 

@@ -71,8 +71,7 @@ def main() -> None:
         observer.schedule(changes, str(cfg.tasks_path), recursive=True)
         observer.start()
 
-    engine.migrate_paths()
-    engine._migrated = True
+    engine.startup()
     next_pull = 0.0
     while not stop.is_set():
         now = time.monotonic()

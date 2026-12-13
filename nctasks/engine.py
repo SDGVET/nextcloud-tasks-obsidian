@@ -52,6 +52,7 @@ class Engine:
         self._note_uids: dict[str, str] | None = None
         self._dupes_logged: set[tuple[str, str]] = set()
         self._migrated = False
+        self._unresolved: set[str] = set()
 
     # ------------------------------------------------------------------ utils
 
@@ -166,7 +167,10 @@ class Engine:
         existing = None
         if current and self.abs(current).exists():
             existing = self.abs(current).read_text(encoding="utf-8")
-        text = note.render(task, self.uid_to_title(task.parent), existing)
+        parent_title = self.uid_to_title(task.parent)
+        if task.parent and parent_title is None:
+            self._unresolved.add(task.uid)  # parent not written yet; fixed at the end of the pull
+        text = note.render(task, parent_title, existing)
         new_hash = note.file_hash(text.encode("utf-8"))
         if target == current and existing is not None and note.file_hash(existing.encode("utf-8")) == new_hash:
             return target, new_hash
@@ -314,6 +318,9 @@ class Engine:
         for tl in changed:
             if server_hrefs.get(tl.href) is not None:
                 self.state.save_list(tl.href, tl.name, tl.ctag)
+        if self._unresolved:
+            pending, self._unresolved = self._unresolved, set()
+            self.fix_parent_links(pending)
 
     def apply_remote(self, tl: TaskList, obj: RemoteObject) -> None:
         remote = ical.parse(obj.ics, self.cfg.tz, tl.name)
@@ -338,6 +345,27 @@ class Engine:
             if nt is not None and nt.hash != rec.note_hash:
                 local, changed = self.local_task(nt, rec), True
         self.reconcile(rec, local, obj, remote, rec.note_path, changed)
+
+    def fix_parent_links(self, uids: set[str] | None = None) -> None:
+        """Rewrite notes whose parent link could not be resolved when they were written.
+
+        Only untouched notes are rewritten, so a local edit is never lost; without this an
+        empty `parent:` would later be pushed and remove the subtask link in Nextcloud.
+        """
+        recs = self.state.all() if uids is None else [r for u in uids if (r := self.state.get(u))]
+        fixed = 0
+        for rec in recs:
+            if not rec.base.parent or not rec.note_path:
+                continue
+            title = self.uid_to_title(rec.base.parent)
+            nt = self.read_note(rec.note_path)
+            if title is None or nt is None or nt.task.parent == title or nt.hash != rec.note_hash:
+                continue
+            rec.note_path, rec.note_hash = self.write_note(rec.base, rec.note_path)
+            self.state.put(rec)
+            fixed += 1
+        if fixed:
+            log.info("Filled in %d parent link(s)", fixed)
 
     def too_many_deletes(self, count: int, side: str) -> bool:
         """Refuse a deletion burst that looks like a misconfiguration rather than intent."""
@@ -531,10 +559,14 @@ class Engine:
 
     # ------------------------------------------------------------------ main
 
+    def startup(self) -> None:
+        self.migrate_paths()
+        self.fix_parent_links()
+        self._migrated = True
+
     def sync_once(self) -> None:
         if not self._migrated:
-            self.migrate_paths()
-            self._migrated = True
+            self.startup()
         self.pull()
         self.push()
 

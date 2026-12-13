@@ -169,7 +169,6 @@ def test_subtask_parent_link(env):
     server.store(lh, "p1", vtodo("p1", "Barn project"))
     server.store(lh, "c1", vtodo("c1", "Buy lumber", RELATED_TO="p1"))
     engine.sync_once()
-    engine.sync_once()  # second pass resolves titles once both notes exist
     assert "parent: '[[Barn project]]'" in read(cfg, "Buy lumber") or 'parent: "[[Barn project]]"' in read(cfg, "Buy lumber")
 
 
@@ -351,3 +350,33 @@ def test_folder_change_after_partial_delete_adopts_leftover_notes(env):
     assert not (cfg.vault_path / "Tasks").exists()
     assert spy.writes == []
     assert len(server.lists[lh]["objects"]) == 20
+
+
+def test_child_before_parent_gets_link_in_same_cycle(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    server.store(lh, "c1", vtodo("c1", "Child first", RELATED_TO="p9"))
+    server.store(lh, "p9", vtodo("p9", "Parent later"))
+    engine.sync_once()
+    assert "[[Parent later]]" in read(cfg, "Child first")
+
+
+def test_startup_repairs_missing_parent_links_and_keeps_them(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    server.store(lh, "p1", vtodo("p1", "Parent"))
+    href = server.store(lh, "c1", vtodo("c1", "Child", RELATED_TO="p1"))
+    engine.sync_once()
+    # simulate the broken note from the incident: link missing, state agrees with the file
+    p = tasks_dir(cfg) / "Child.md"
+    from nctasks import note as notemod
+    text = p.read_text().replace("parent: '[[Parent]]'", "parent:")
+    p.write_text(text)
+    rec = engine.state.get("c1"); rec.note_hash = notemod.file_hash(text.encode()); engine.state.put(rec)
+    from nctasks.engine import Engine
+    e2 = Engine(cfg, server, engine.state)
+    e2.sync_once()
+    assert "[[Parent]]" in read(cfg, "Child")
+    edit(p, "done: false", "done: true")
+    e2.sync_once()
+    assert ical.parse(server.ics(href), cfg.tz).parent == "p1"

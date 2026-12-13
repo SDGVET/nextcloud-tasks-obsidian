@@ -325,3 +325,29 @@ def test_mass_remote_delete_is_refused(env):
         server.remove(h)
     engine.sync_once()
     assert len(list(tasks_dir(cfg).iterdir())) == 30
+
+
+def test_folder_change_after_partial_delete_adopts_leftover_notes(env):
+    """The incident: old build deleted some tasks remotely, they were restored from trash, then TASKS_DIR changed."""
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    hrefs = {i: server.store(lh, f"u{i}", vtodo(f"u{i}", f"Task {i}")) for i in range(20)}
+    cfg.tasks_dir = "Tasks"
+    engine.sync_once()
+    saved = {i: server.ics(hrefs[i]) for i in range(5)}
+    for i in range(5):  # remote deletes of tracked tasks, state forgets them, notes stay in Tasks/
+        server.remove(hrefs[i])
+        engine.state.delete(f"u{i}")
+    for i in range(5):  # restored from the trash bin
+        server.store(lh, f"u{i}", saved[i])
+    from nctasks.engine import Engine
+    cfg.tasks_dir = "Life/Tasks"
+    spy = SpyServer(server)
+    e2 = Engine(cfg, spy, engine.state)
+    e2.sync_once()
+    e2.sync_once()
+    names = sorted(p.name for p in (cfg.vault_path / "Life/Tasks").iterdir())
+    assert names == sorted(f"Task {i}.md" for i in range(20))
+    assert not (cfg.vault_path / "Tasks").exists()
+    assert spy.writes == []
+    assert len(server.lists[lh]["objects"]) == 20

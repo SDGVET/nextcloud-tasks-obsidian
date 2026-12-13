@@ -359,18 +359,35 @@ class Engine:
                 continue
             old = self.abs(rec.note_path)
             new_rel = prefix + Path(rec.note_path).name
+            old_dirs.add(old.parent)
             if old.exists() and not self.abs(new_rel).exists():
                 if not self.cfg.dry_run:
                     self.abs(new_rel).parent.mkdir(parents=True, exist_ok=True)
                     os.replace(old, self.abs(new_rel))
-                old_dirs.add(old.parent)
                 rec.note_path = new_rel
+                moved += 1
+            elif not old.exists() and self.abs(new_rel).exists():
+                rec.note_path = new_rel  # already moved by hand or by Syncthing
                 moved += 1
             else:  # note is gone: forget it and let the next pull write it fresh
                 rec.note_path, rec.note_hash, rec.etag = None, None, ""
                 self.state.reset_ctag(rec.list_href)
                 lost += 1
             self.state.put(rec)
+        # Untracked task notes left in the old folder (e.g. tasks deleted and later restored) move too;
+        # the next pull matches them to their task by nc_uid instead of writing duplicates.
+        for d in old_dirs:
+            if not d.is_dir() or d == self.root:
+                continue
+            for path in sorted(d.glob("*.md")):
+                nt = self.read_note(self.rel(path))
+                target = self.root / path.name
+                if nt is None or not nt.task.uid or target.exists():
+                    continue
+                if not self.cfg.dry_run:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(path, target)
+                moved += 1
         if moved or lost:
             log.warning("TASKS_DIR is now %r: moved %d notes into it, %d will be re-created from Nextcloud",
                         self.cfg.tasks_dir, moved, lost)

@@ -1,0 +1,13 @@
+services:
+  nextcloud-tasks-obsidian:
+    image: ghcr.io/sdgvet/nextcloud-tasks-obsidian:latest
+    container_name: nextcloud-tasks-obsidian
+    restart: unless-stopped
+    user: "99:100"            # must be able to write to the vault (match your Syncthing user)
+    env_file: .env
+    environment:
+      VAULT_PATH: /vault
+      STATE_DB: /data/state.db
+    volumes:
+      - /path/to/your/vault:/vault
+      - ./data:/data

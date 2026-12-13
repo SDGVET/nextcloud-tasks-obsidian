@@ -1,0 +1,61 @@
+views:
+  - type: table
+    name: Created this day
+    filters:
+      and:
+        - type == "task"
+        - created.toString().contains(this.file.basename)
+    order:
+      - file.name
+      - done
+      - list
+      - due
+      - priority
+    sort:
+      - property: done
+        direction: ASC
+  - type: table
+    name: Completed this day
+    filters:
+      and:
+        - type == "task"
+        - done == true
+        - completed.toString().contains(this.file.basename)
+    order:
+      - file.name
+      - list
+      - created
+    sort:
+      - property: file.name
+        direction: ASC
+  - type: table
+    name: Open
+    filters:
+      and:
+        - type == "task"
+        - done != true
+    order:
+      - file.name
+      - done
+      - list
+      - due
+      - priority
+      - created
+    sort:
+      - property: due
+        direction: ASC
+  - type: table
+    name: All tasks
+    filters:
+      and:
+        - type == "task"
+    order:
+      - file.name
+      - done
+      - list
+      - created
+      - completed
+      - due
+    sort:
+      - property: created
+        direction: DESC

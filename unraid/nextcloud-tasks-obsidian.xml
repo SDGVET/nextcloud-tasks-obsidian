@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>nextcloud-tasks-obsidian</Name>
+  <Repository>ghcr.io/sdgvet/nextcloud-tasks-obsidian:latest</Repository>
+  <Registry>https://github.com/SDGVET/nextcloud-tasks-obsidian/pkgs/container/nextcloud-tasks-obsidian</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/SDGVET/nextcloud-tasks-obsidian/issues</Support>
+  <Project>https://github.com/SDGVET/nextcloud-tasks-obsidian</Project>
+  <Overview>Two-way sync between Nextcloud Tasks (CalDAV) and an Obsidian vault: one note per task, shown in daily notes through Obsidian Bases.</Overview>
+  <Category>Productivity: Tools:</Category>
+  <ExtraParams>--user 99:100</ExtraParams>
+  <Config Name="Vault" Target="/vault" Default="" Mode="rw" Description="Root of your Obsidian vault (the folder Syncthing syncs)" Type="Path" Display="always" Required="true"/>
+  <Config Name="State" Target="/data" Default="/mnt/user/appdata/nextcloud-tasks-obsidian" Mode="rw" Description="Sync state database" Type="Path" Display="always" Required="true"/>
+  <Config Name="Nextcloud URL" Target="NC_URL" Default="" Description="e.g. https://cloud.example.com" Type="Variable" Display="always" Required="true"/>
+  <Config Name="Nextcloud user" Target="NC_USER" Default="" Type="Variable" Display="always" Required="true"/>
+  <Config Name="Nextcloud app password" Target="NC_APP_PASSWORD" Default="" Description="Settings &gt; Security &gt; Create new app password" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Tasks folder" Target="TASKS_DIR" Default="Tasks" Description="Folder inside the vault for task notes" Type="Variable" Display="always" Required="true"/>
+  <Config Name="Time zone" Target="TZ" Default="America/Chicago" Type="Variable" Display="always" Required="true"/>
+  <Config Name="Poll interval (s)" Target="POLL_INTERVAL" Default="60" Type="Variable" Display="advanced" Required="false"/>
+  <Config Name="Default list" Target="DEFAULT_LIST" Default="" Description="List for new notes without a list: property" Type="Variable" Display="advanced" Required="false"/>
+  <Config Name="Propagate deletes" Target="PROPAGATE_DELETES" Default="true" Type="Variable" Display="advanced" Required="false"/>
+  <Config Name="Dry run" Target="DRY_RUN" Default="false" Type="Variable" Display="advanced" Required="false"/>
+</Container>

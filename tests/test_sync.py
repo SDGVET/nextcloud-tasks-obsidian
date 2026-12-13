@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import os
+import time
+
+from nctasks import ical, note
+from tests.conftest import vtodo
+
+
+def tasks_dir(cfg):
+    return cfg.tasks_path
+
+
+def read(cfg, name):
+    return (tasks_dir(cfg) / f"{name}.md").read_text()
+
+
+def edit(path, old, new):
+    text = path.read_text()
+    assert old in text, text
+    path.write_text(text.replace(old, new))
+    # make sure mtime-based caches see the change and the local edit is "newer"
+    t = time.time() + 5
+    os.utime(path, (t, t))
+
+
+def test_remote_task_becomes_note(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    server.store(lh, "u1", vtodo("u1", "Call vet", DUE="20261215", PRIORITY="1", DESCRIPTION="Ask about shots"))
+    engine.sync_once()
+    text = read(cfg, "Call vet")
+    assert "type: task" in text
+    assert "list: Personal" in text
+    assert "created: 2026-12-13" in text
+    assert "due: '2026-12-15'" in text or "due: 2026-12-15" in text
+    assert "priority: high" in text
+    assert "nc_uid: u1" in text
+    assert text.rstrip().endswith("Ask about shots")
+
+
+def test_completed_in_nextcloud_sets_completed_date(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    href = server.store(lh, "u1", vtodo("u1", "Renew domain"))
+    engine.sync_once()
+    # completed at 02:00 UTC on the 14th = 20:00 on the 13th in Chicago
+    server.store(lh, "u1", vtodo("u1", "Renew domain", STATUS="COMPLETED", COMPLETED="20261214T020000Z"))
+    engine.sync_once()
+    text = read(cfg, "Renew domain")
+    assert "done: true" in text
+    assert "completed: 2026-12-13" in text
+    assert server.ics(href)  # untouched
+
+
+def test_check_off_in_obsidian_pushes_to_nextcloud(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    href = server.store(lh, "u1", vtodo("u1", "Buy feed"))
+    engine.sync_once()
+    edit(tasks_dir(cfg) / "Buy feed.md", "done: false", "done: true")
+    engine.sync_once()
+    t = ical.parse(server.ics(href), cfg.tz)
+    assert t.done and t.completed == engine.today()
+    assert "X-APPLE-SORT-ORDER:42" in server.ics(href)  # foreign props survive
+    assert f"completed: {engine.today().isoformat()}" in read(cfg, "Buy feed")
+    # a second cycle is a no-op
+    before = server.ics(href)
+    engine.sync_once()
+    assert server.ics(href) == before
+
+
+def test_new_note_creates_task(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    server.add_list("Work")
+    tasks_dir(cfg).mkdir(parents=True)
+    (tasks_dir(cfg) / "Email Bob.md").write_text("---\ntype: task\nlist: Work\ndue: 2026-12-20\n---\nre: invoice\n")
+    engine.sync_once()
+    work = "/remote.php/dav/calendars/me/work/"
+    objs = server.lists[work]["objects"]
+    assert len(objs) == 1 and not server.lists[lh]["objects"]
+    t = ical.parse(next(iter(objs.values()))[1], cfg.tz)
+    assert t.title == "Email Bob" and t.due == "2026-12-20" and t.description == "re: invoice"
+    assert f"nc_uid: {t.uid}" in read(cfg, "Email Bob")
+
+
+def test_note_without_type_task_is_ignored(env):
+    cfg, server, engine = env
+    server.add_list("Personal")
+    tasks_dir(cfg).mkdir(parents=True)
+    (tasks_dir(cfg) / "Readme.md").write_text("Just a note\n")
+    engine.sync_once()
+    assert not server.lists["/remote.php/dav/calendars/me/personal/"]["objects"]
+
+
+def test_rename_note_renames_task_and_remote_rename_renames_note(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    href = server.store(lh, "u1", vtodo("u1", "Old name"))
+    engine.sync_once()
+    os.rename(tasks_dir(cfg) / "Old name.md", tasks_dir(cfg) / "New name.md")
+    engine.sync_once()
+    assert ical.parse(server.ics(href), cfg.tz).title == "New name"
+    server.store(lh, "u1", vtodo("u1", "Server name"))
+    engine.sync_once()
+    assert (tasks_dir(cfg) / "Server name.md").exists()
+    assert not (tasks_dir(cfg) / "New name.md").exists()
+
+
+def test_both_sides_edit_different_fields_merge(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    href = server.store(lh, "u1", vtodo("u1", "Fix fence"))
+    engine.sync_once()
+    edit(tasks_dir(cfg) / "Fix fence.md", "priority:", "priority: high")
+    server.store(lh, "u1", vtodo("u1", "Fix fence", DUE="20261224"))
+    engine.sync_once()
+    t = ical.parse(server.ics(href), cfg.tz)
+    assert t.priority == "high" and t.due == "2026-12-24"
+    text = read(cfg, "Fix fence")
+    assert "priority: high" in text and "2026-12-24" in text
+
+
+def test_user_frontmatter_preserved(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    server.store(lh, "u1", vtodo("u1", "Plan trip"))
+    engine.sync_once()
+    edit(tasks_dir(cfg) / "Plan trip.md", "type: task", "type: task\ntopics: [travel]")
+    engine.sync_once()
+    server.store(lh, "u1", vtodo("u1", "Plan trip", DESCRIPTION="book hotel"))
+    engine.sync_once()
+    text = read(cfg, "Plan trip")
+    assert "topics: [travel]" in text and "book hotel" in text
+
+
+def test_deletes_propagate_both_ways(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    h1 = server.store(lh, "u1", vtodo("u1", "One"))
+    server.store(lh, "u2", vtodo("u2", "Two"))
+    engine.sync_once()
+    server.remove(h1)
+    engine.sync_once()
+    assert not (tasks_dir(cfg) / "One.md").exists()
+    os.remove(tasks_dir(cfg) / "Two.md")
+    engine.sync_once()
+    assert not server.lists[lh]["objects"]
+
+
+def test_move_between_lists(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    server.add_list("Work")
+    server.store(lh, "u1", vtodo("u1", "Report"))
+    engine.sync_once()
+    edit(tasks_dir(cfg) / "Report.md", "list: Personal", "list: Work")
+    engine.sync_once()
+    assert not server.lists[lh]["objects"]
+    assert len(server.lists["/remote.php/dav/calendars/me/work/"]["objects"]) == 1
+    engine.sync_once()
+    assert (tasks_dir(cfg) / "Report.md").exists()
+
+
+def test_subtask_parent_link(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    server.store(lh, "p1", vtodo("p1", "Barn project"))
+    server.store(lh, "c1", vtodo("c1", "Buy lumber", RELATED_TO="p1"))
+    engine.sync_once()
+    engine.sync_once()  # second pass resolves titles once both notes exist
+    assert "parent: '[[Barn project]]'" in read(cfg, "Buy lumber") or 'parent: "[[Barn project]]"' in read(cfg, "Buy lumber")
+
+
+def test_title_with_unsafe_chars_round_trips(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    href = server.store(lh, "u1", vtodo("u1", "Pay A/C bill"))
+    engine.sync_once()
+    assert (tasks_dir(cfg) / "Pay A-C bill.md").exists()
+    edit(tasks_dir(cfg) / "Pay A-C bill.md", "done: false", "done: true")
+    engine.sync_once()
+    assert ical.parse(server.ics(href), cfg.tz).title == "Pay A/C bill"
+
+
+def test_safe_filename():
+    assert note.safe_filename("a/b: c?") == "a-b- c-"
+    assert note.safe_filename("...") == "Untitled"
+
+
+class SpyServer:
+    def __init__(self, inner):
+        self.inner, self.writes = inner, []
+
+    def __getattr__(self, name):
+        attr = getattr(self.inner, name)
+        if name in ("put", "delete"):
+            def spy(*a, **k):
+                self.writes.append((name, a[0]))
+                return attr(*a, **k)
+            return spy
+        return attr
+
+
+def test_first_run_and_idle_cycles_never_write_to_nextcloud(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    for i in range(5):
+        server.store(lh, f"u{i}", vtodo(f"u{i}", f"Task {i}", STATUS="COMPLETED" if i % 2 else "NEEDS-ACTION"))
+    spy = SpyServer(server)
+    engine.client = spy
+    for _ in range(3):
+        engine.sync_once()
+    assert spy.writes == []
+
+
+def test_same_field_conflict_newer_side_wins(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    href = server.store(lh, "u1", vtodo("u1", "Water trough"))
+    engine.sync_once()
+    # Nextcloud edit stamped long ago, Obsidian edit now -> Obsidian wins
+    server.store(lh, "u1", vtodo("u1", "Water trough", DUE="20261220", LAST_MODIFIED="20200101T000000Z"))
+    edit(tasks_dir(cfg) / "Water trough.md", "due:", "due: 2026-12-31")
+    engine.sync_once()
+    assert ical.parse(server.ics(href), cfg.tz).due == "2026-12-31"
+    assert "2026-12-31" in read(cfg, "Water trough")
+
+
+def test_empty_list_response_does_not_delete_notes(env):
+    cfg, server, engine = env
+    lh = server.add_list("Personal")
+    server.store(lh, "u1", vtodo("u1", "Keep me"))
+    engine.sync_once()
+    saved = server.lists
+    server.lists = {}
+    engine.sync_once()
+    server.lists = saved
+    assert (tasks_dir(cfg) / "Keep me.md").exists()

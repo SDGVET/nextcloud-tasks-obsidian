@@ -478,7 +478,45 @@ class Engine:
 
     # ------------------------------------------------------------------ push
 
+    def resolve_conflicts(self) -> None:
+        """Fold Syncthing conflict copies of task notes back into the real note.
+
+        A conflict copy appears when a note is edited on a device while the server is
+        rewriting it. Fields changed only in the copy are applied to the note (and so
+        pushed to Nextcloud); where both changed a field, the note wins. The copy is
+        then deleted, so it never shows up as a duplicate task.
+        """
+        if not self.root.exists():
+            return
+        for path in sorted(self.root.rglob("*.sync-conflict-*.md")):
+            rel = self.rel(path)
+            try:
+                nt = note.read(path)
+            except (FileNotFoundError, UnicodeDecodeError, note.NoteError):
+                continue
+            if nt is None or not nt.task.uid:
+                continue
+            rec = self.state.get(nt.task.uid)
+            main = self.read_note(rec.note_path) if rec and rec.note_path else None
+            if rec is None or main is None:
+                log.warning("Conflict copy %s has no matching task note; leaving it for you to check", rel)
+                continue
+            current = self.local_task(main, rec)
+            copy = self.local_task(nt, rec)
+            copy.title = current.title  # the copy's file name is not a rename
+            merged, _, _ = merge3(rec.base, copy, current, local_wins=False)
+            applied = [f for f in SYNC_FIELDS if merged.get(f) != current.get(f)]
+            if applied:
+                log.info("Applying %s from conflict copy %s", ", ".join(applied), rel)
+                self.write_note(merged, rec.note_path)  # picked up below as a local edit and pushed
+            if self.cfg.dry_run:
+                log.info("[dry-run] would delete conflict copy %s", rel)
+                continue
+            os.remove(path)
+            log.info("Resolved Syncthing conflict copy %s", rel)
+
     def push(self) -> None:
+        self.resolve_conflicts()
         files = self.scan()
         records = self.state.all()
         by_path = {r.note_path: r for r in records if r.note_path}

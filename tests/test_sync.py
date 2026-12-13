@@ -380,3 +380,45 @@ def test_startup_repairs_missing_parent_links_and_keeps_them(env):
     edit(p, "done: false", "done: true")
     e2.sync_once()
     assert ical.parse(server.ics(href), cfg.tz).parent == "p1"
+
+
+def _conflict_copy(cfg, name, text):
+    p = tasks_dir(cfg) / f"{name}.sync-conflict-20261213-135012-XUMPJRZ.md"
+    p.write_text(text)
+    return p
+
+
+def test_conflict_copy_edit_is_applied_and_copy_removed(env):
+    cfg, server, engine = env
+    lh = server.add_list("Inbox")
+    href = server.store(lh, "u1", vtodo("u1", "new task"))
+    engine.sync_once()
+    main = tasks_dir(cfg) / "new task.md"
+    copy = _conflict_copy(cfg, "new task", main.read_text().replace("done: false", "done: true"))
+    edit(main, "priority:", "priority: medium")  # the server-side version that won the file name
+    engine.sync_once()
+    assert not copy.exists()
+    t = ical.parse(server.ics(href), cfg.tz)
+    assert t.done and t.priority == "medium"
+    assert "done: true" in read(cfg, "new task")
+
+
+def test_identical_conflict_copy_is_just_removed(env):
+    cfg, server, engine = env
+    lh = server.add_list("Inbox")
+    href = server.store(lh, "u1", vtodo("u1", "Same"))
+    engine.sync_once()
+    before = server.ics(href)
+    copy = _conflict_copy(cfg, "Same", read(cfg, "Same"))
+    engine.sync_once()
+    assert not copy.exists() and server.ics(href) == before
+    assert sorted(p.name for p in tasks_dir(cfg).iterdir()) == ["Same.md"]
+
+
+def test_conflict_copy_of_unknown_task_is_left_alone(env):
+    cfg, server, engine = env
+    server.add_list("Inbox")
+    tasks_dir(cfg).mkdir(parents=True)
+    copy = _conflict_copy(cfg, "Mystery", "---\ntype: task\nnc_uid: nope\n---\n")
+    engine.sync_once()
+    assert copy.exists()

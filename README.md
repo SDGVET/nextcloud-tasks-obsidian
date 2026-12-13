@@ -1,4 +1,9 @@
 # nextcloud-tasks-obsidian
+THIS IS AN ENTIRELY VIBECODED PROJECT. 
+
+This project was entirely coded by claude code to fill a particular need in my particular ecosystem, if you find it useful, feel free to use under the MIT license as you see fit. 
+
+The goal was to link nextcloud tasks and my obdidian vault in order to link tasks into my vault in a way that I can still see and use tasks in other applications like (tasks on android and planify across other pcs, or nextcloud in a browser). 
 
 Two-way sync between **Nextcloud Tasks** (CalDAV `VTODO`, the same tasks Planify, Tasks.org, DAVx⁵, Thunderbird and the Nextcloud Tasks app use) and an **Obsidian** vault.
 

@@ -86,7 +86,7 @@ It never overwrites anything: an existing `Tasks.base` is left alone, your own p
 
 To do it by hand, copy the three files in [`nctasks/obsidian/`](nctasks/obsidian/): put `Tasks.base` anywhere in the vault, add `daily-note-section.md` to your daily template, and set the property types from `types.json` under *Settings → Properties*.
 
-**Creating tasks in Obsidian:** any note in the tasks folder with `type: task` becomes a task. If you use [Templater](https://github.com/SilentVoid13/Templater), copy [`Templater - New task.md`](nctasks/obsidian/) into your templates folder and set `folder` at the top to your `TASKS_DIR`. It asks for the title, the list (picked from lists already in use) and the due date, then files the note. Bind it to a hotkey under *Templater → Template hotkeys*. Avoid Templater's folder templates for the tasks folder: they can fire on notes the sync creates.
+**Creating tasks in Obsidian:** any note in the tasks folder with `type: task` becomes a task. If you use [Templater](https://github.com/SilentVoid13/Templater), copy [`Templater - New task.md`](nctasks/obsidian/) into your templates folder and set `folder` at the top to your `TASKS_DIR`. It asks for the title, the list (picked from lists already in use), the due date and the priority, stamps the created date, then files the note. Bind it to a hotkey under *Templater → Template hotkeys*. Avoid Templater's folder templates for the tasks folder: they can fire on notes the sync creates.
 
 The views match a task's `created` / `completed` date against the daily note's file name, so this works when daily notes are named `YYYY-MM-DD`. For other formats, edit the filters in `Tasks.base`.
 

@@ -1,5 +1,5 @@
 <%*
-// New Nextcloud task: asks for title, list and due date, then files the note in the tasks folder.
+// New Nextcloud task: asks for title, list, due date and priority, then files the note in the tasks folder.
 // The nextcloud-tasks-obsidian sync picks it up from there and creates the task.
 const folder = "Tasks";  // your TASKS_DIR
 
@@ -27,6 +27,9 @@ if (due && !/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(due)) {
   due = "";
 }
 
+const priority = await tp.system.suggester(
+  ["None", "High", "Medium", "Low"], ["", "high", "medium", "low"], false, "Priority");
+
 // File name = task title (characters not allowed in file names become "-")
 let name = title.replace(/[\\/:*?"<>|#^\[\]]/g, "-").replace(/[. ]+$/, "");
 if (await tp.file.exists(`${folder}/${name}.md`)) name += " " + tp.date.now("HHmmss");
@@ -34,10 +37,11 @@ await tp.file.move(`${folder}/${name}`);
 
 tR += `---
 type: task
+done: false
 list: ${list}
+created: ${tp.date.now("YYYY-MM-DD")}
 due: ${due}
-priority:
+priority: ${priority || ""}
 ---
 `;
 -%>
-<% tp.file.cursor() %>
